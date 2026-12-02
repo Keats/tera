@@ -352,13 +352,20 @@ pub(crate) fn int(val: Value, kwargs: Kwargs, _: &State) -> TeraResult<Value> {
     match val.kind() {
         ValueKind::String => {
             let s = val.as_str().unwrap().trim();
-            let s = match base {
-                2 => s.trim_start_matches("0b"),
-                8 => s.trim_start_matches("0o"),
-                16 => s.trim_start_matches("0x"),
-                _ => s,
+            // A base prefix (`0b`/`0o`/`0x`) can be preceded by a sign, e.g. `-0xff`,
+            // so split the sign off before stripping the prefix.
+            let (sign, digits) = match s.strip_prefix(['-', '+']) {
+                Some(rest) => (&s[..1], rest),
+                None => ("", s),
             };
-            match i128::from_str_radix(s, base) {
+            let digits = match base {
+                2 => digits.trim_start_matches("0b"),
+                8 => digits.trim_start_matches("0o"),
+                16 => digits.trim_start_matches("0x"),
+                _ => digits,
+            };
+            let s = format!("{sign}{digits}");
+            match i128::from_str_radix(&s, base) {
                 Ok(v) => Ok(v.into()),
                 Err(_) => {
                     if s.contains('.') {
@@ -826,6 +833,27 @@ mod tests {
         // Doesn't make sense
         assert!(int("hello".into(), Kwargs::default(), &state).is_err());
         assert!(int(vec![1, 2].into(), Kwargs::default(), &state).is_err());
+    }
+
+    #[test]
+    fn test_int_signed_with_base_prefix() {
+        let ctx = Context::new();
+        let state = State::new(&ctx);
+        // A base prefix preceded by a sign should be parsed, mirroring the
+        // unsigned case (e.g. `0xff` already works).
+        let tests: Vec<(&str, u32, i64)> = vec![
+            ("-0xff", 16, -255),
+            ("+0xff", 16, 255),
+            ("-0b1010", 2, -10),
+            ("-0o17", 8, -15),
+        ];
+        for (input, base, expected) in tests {
+            assert_eq!(
+                int(input.into(), Kwargs::from([("base", base.into())]), &state).unwrap(),
+                expected.into(),
+                "input `{input}` in base {base}"
+            );
+        }
     }
 
     #[test]

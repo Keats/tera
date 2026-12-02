@@ -2,6 +2,7 @@
 
 ## 2.5.0 (unreleased)
 
+- Parse signed numbers with a base prefix in the `int` filter (e.g. `-0xff`)
 - Skip whitespace-only lines in the indent filter unless blank=true
 - Make // and % floor for negative divisors to match other template engines
 - Error when the safe filter receives an undefined value
