@@ -78,7 +78,7 @@ pub enum Token<'a> {
     // a string that has been unescaped
     String(String),
     Str(&'a str),
-    Integer(i64),
+    Integer(i128),
     Float(f64),
     Bool(bool),
 
@@ -321,7 +321,7 @@ fn basic_tokenize(
                 )));
             } else {
                 return Some(Ok((
-                    Token::Integer(match num.parse::<i64>() {
+                    Token::Integer(match num.parse::<i128>() {
                         Ok(val) => val,
                         Err(_) => syntax_error!("Invalid Integer", make_span!(start_loc)),
                     }),
