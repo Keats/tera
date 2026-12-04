@@ -2,6 +2,7 @@
 
 ## 2.5.0 (unreleased)
 
+- Allow integer literals outside of the i64 range, e.g. `-9223372036854775808` or `18446744073709551615`
 - Skip whitespace-only lines in the indent filter unless blank=true
 - Make // and % floor for negative divisors to match other template engines
 - Error when the safe filter receives an undefined value

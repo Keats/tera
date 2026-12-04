@@ -26,6 +26,15 @@ const MAX_DIMENSION_ARRAY: usize = 2;
 /// How many nesting of brackets can we have in an variable, eg `a[b[e]]` counts as 2
 const MAX_NUM_LEFT_BRACKETS: usize = 4;
 
+/// Integer literals are stored as i64 when they fit and as i128 otherwise, the same way
+/// integers coming from the context or from arithmetic are.
+fn integer_value(i: i128) -> Value {
+    match i64::try_from(i) {
+        Ok(i) => Value::from(i),
+        Err(_) => Value::from(i),
+    }
+}
+
 // From https://matklad.github.io/2020/04/13/simple-but-powerful-pratt-parsing.html
 
 fn unary_binding_power(op: UnaryOperator) -> ((), u8) {
@@ -606,7 +615,10 @@ impl<'a> Parser<'a> {
                 // TODO: can we borrow there?
                 (Token::String(key), _) => Key::String(Arc::from(key)),
                 (Token::Str(key), _) => Key::String(Arc::from(key.to_string())),
-                (Token::Integer(key), _) => Key::I64(key),
+                (Token::Integer(key), _) => match i64::try_from(key) {
+                    Ok(key) => Key::I64(key),
+                    Err(_) => Key::I128(key),
+                },
                 (Token::Bool(key), _) => Key::Bool(key),
                 (token, span) => {
                     return Err(Error::syntax_error(
@@ -742,7 +754,7 @@ impl<'a> Parser<'a> {
         let (token, mut span) = self.next_or_error()?;
 
         let mut lhs = match token {
-            Token::Integer(i) => Expression::Const(Spanned::new(Value::from(i), span.clone())),
+            Token::Integer(i) => Expression::Const(Spanned::new(integer_value(i), span.clone())),
             Token::Float(f) => Expression::Const(Spanned::new(Value::from(f), span.clone())),
             Token::Str(s) => Expression::Const(Spanned::new(Value::from(s), span.clone())),
             Token::String(s) => Expression::Const(Spanned::new(Value::from(s), span.clone())),
@@ -777,6 +789,9 @@ impl<'a> Parser<'a> {
                     (UnaryOperator::Minus, Expression::Const(value)) => match value.node().inner {
                         ValueInner::I64(value) => {
                             Expression::Const(Spanned::new(Value::from(-value), span.clone()))
+                        }
+                        ValueInner::I128(ref value) => {
+                            Expression::Const(Spanned::new(integer_value(-**value), span.clone()))
                         }
                         ValueInner::F64(value) => {
                             Expression::Const(Spanned::new(Value::from(-value), span.clone()))
@@ -1393,12 +1408,12 @@ impl<'a> Parser<'a> {
                     Some(Ok((Token::Bool(b), _))) => (Value::from(*b), true),
                     Some(Ok((Token::Str(b), _))) => (Value::from(*b), true),
                     Some(Ok((Token::String(b), _))) => (Value::from(b.clone()), true),
-                    Some(Ok((Token::Integer(b), _))) => (Value::from(*b), true),
+                    Some(Ok((Token::Integer(b), _))) => (integer_value(*b), true),
                     Some(Ok((Token::Float(b), _))) => (Value::from(*b), true),
                     Some(Ok((Token::Minus, _))) => {
                         self.next_or_error()?;
                         match &self.next {
-                            Some(Ok((Token::Integer(b), _))) => (Value::from(-*b), true),
+                            Some(Ok((Token::Integer(b), _))) => (integer_value(-*b), true),
                             Some(Ok((Token::Float(b), _))) => (Value::from(-*b), true),
                             Some(Ok((token, span))) => {
                                 return Err(Error::syntax_error(
