@@ -9,6 +9,7 @@ use crate::args::ArgFromValue;
 use crate::errors::{Error, ReportError, TeraResult};
 use crate::filters::{Filter, StoredFilter};
 use crate::functions::{Function, StoredFunction};
+use crate::render_limits::RenderLimits;
 use crate::template::{Template, check_include_cycles, find_parents};
 use crate::tests::{StoredTest, Test, TestResult};
 use crate::value::FunctionResult;
@@ -82,6 +83,8 @@ pub struct Tera {
     pub(crate) components: HashMap<String, (ComponentDefinition, Chunk)>,
     /// Custom delimiters for template syntax
     delimiters: Delimiters,
+    /// Optional limits applied while rendering, off by default
+    pub(crate) render_limits: RenderLimits,
     /// Fallback prefixes to try when a template is not found by exact name.
     fallback_prefixes: Vec<Cow<'static, str>>,
 }
@@ -290,6 +293,27 @@ impl Tera {
     /// Reset escape function to default [`escape_html()`].
     pub fn reset_escape_fn(&mut self) {
         self.escape_fn = escape_html;
+    }
+
+    /// Set optional limits applied while rendering templates with this instance.
+    ///
+    /// Limits are off by default; this only matters when rendering templates you do
+    /// not trust, where a template could otherwise consume unbounded CPU. When
+    /// `max_instructions` is set, a single render call (including everything it
+    /// `{% include %}`s or renders as components/blocks) that executes more
+    /// instructions than the budget fails with
+    /// [`ErrorKind::InstructionLimitExceeded`](crate::ErrorKind::InstructionLimitExceeded)
+    /// instead of running to completion.
+    ///
+    /// ```
+    /// # use tera::{Context, RenderLimits, Tera, context};
+    /// let mut tera = Tera::default();
+    /// tera.set_render_limits(RenderLimits { max_instructions: Some(100_000) });
+    /// let out = tera.render_str("Hello {{ name }}!", &context! { name => "world" }, false).unwrap();
+    /// assert_eq!(out, "Hello world!");
+    /// ```
+    pub fn set_render_limits(&mut self, limits: RenderLimits) {
+        self.render_limits = limits;
     }
 
     /// Register a filter with Tera.
@@ -1605,6 +1629,7 @@ impl Default for Tera {
             functions: HashMap::new(),
             components: HashMap::new(),
             delimiters: Delimiters::default(),
+            render_limits: RenderLimits::default(),
             fallback_prefixes: Vec::new(),
         };
         tera.register_builtin_filters();

@@ -116,6 +116,12 @@ pub enum ErrorKind {
         /// The missing template
         parent: String,
     },
+    /// The render exceeded the instruction limit set with
+    /// [`set_render_limits`](crate::Tera::set_render_limits)
+    InstructionLimitExceeded {
+        /// The configured instruction limit that was exceeded
+        max_instructions: u64,
+    },
     /// A template was missing
     TemplateNotFound(String),
     /// A component was missing
@@ -169,6 +175,10 @@ impl fmt::Display for ErrorKind {
             ErrorKind::MissingParent { current, parent } => write!(
                 f,
                 "Template '{current}' is inheriting from '{parent}', which doesn't exist or isn't loaded.",
+            ),
+            ErrorKind::InstructionLimitExceeded { max_instructions } => write!(
+                f,
+                "Instruction limit exceeded: rendering executed more than {max_instructions} instructions"
             ),
             ErrorKind::TemplateNotFound(name) => write!(f, "Template '{name}' not found"),
             ErrorKind::ComponentNotFound(name) => write!(f, "Component '{name}' not found"),

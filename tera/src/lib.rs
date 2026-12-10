@@ -76,6 +76,7 @@ mod functions;
 #[cfg(feature = "glob_fs")]
 mod globbing;
 mod parsing;
+mod render_limits;
 mod reporting;
 mod template;
 mod tera;
@@ -93,6 +94,7 @@ pub use delimiters::Delimiters;
 pub use errors::{Error, ErrorKind, ReportError, TeraResult};
 pub use filters::Filter;
 pub use functions::Function;
+pub use render_limits::RenderLimits;
 pub use tests::{Test, TestResult};
 pub use utils::{Span, escape_html};
 #[doc(inline)]

@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::io::{self, Write};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::errors::{Error, ErrorKind, ReportError, TeraResult};
@@ -21,6 +23,10 @@ pub(crate) struct VirtualMachine<'tera> {
     /// Only used when rendering a single component, to decide whether to auto-escape it or not
     autoescape_override: Option<bool>,
     component_recursion_depth: usize,
+    /// Instructions executed so far by this top-level render, shared with any
+    /// VMs created for includes/components so they draw from the same budget.
+    /// `None` when no instruction limit is set.
+    instructions_executed: Option<Rc<Cell<u64>>>,
 }
 
 impl<'tera> VirtualMachine<'tera> {
@@ -30,6 +36,10 @@ impl<'tera> VirtualMachine<'tera> {
             template,
             autoescape_override: None,
             component_recursion_depth: 0,
+            instructions_executed: tera
+                .render_limits
+                .max_instructions
+                .map(|_| Rc::new(Cell::new(0))),
         }
     }
 
@@ -43,6 +53,10 @@ impl<'tera> VirtualMachine<'tera> {
             template,
             autoescape_override: Some(autoescape),
             component_recursion_depth: 0,
+            instructions_executed: tera
+                .render_limits
+                .max_instructions
+                .map(|_| Rc::new(Cell::new(0))),
         }
     }
 
@@ -211,6 +225,20 @@ impl<'tera> VirtualMachine<'tera> {
         }
 
         while let Some((instr, _)) = state.chunk.expect("To have a chunk").get(ip) {
+            if let Some(counter) = &self.instructions_executed {
+                let executed = counter.get() + 1;
+                counter.set(executed);
+                if self
+                    .tera
+                    .render_limits
+                    .max_instructions
+                    .is_some_and(|max| executed > max)
+                {
+                    return Err(Error::new(ErrorKind::InstructionLimitExceeded {
+                        max_instructions: self.tera.render_limits.max_instructions.unwrap(),
+                    }));
+                }
+            }
             // Current instruction index as span reference
             let current_ip = ip as u32;
 
@@ -1000,6 +1028,7 @@ impl<'tera> VirtualMachine<'tera> {
             template: self.template,
             autoescape_override: self.autoescape_override,
             component_recursion_depth: depth,
+            instructions_executed: self.instructions_executed.clone(),
         };
         let mut state =
             State::new_with_chunk(self.tera, &context, chunk, self.autoescape_enabled());
@@ -1021,6 +1050,7 @@ impl<'tera> VirtualMachine<'tera> {
             // we want it escaped
             autoescape_override: Some(self.autoescape_enabled()),
             component_recursion_depth: self.component_recursion_depth,
+            instructions_executed: self.instructions_executed.clone(),
         };
 
         // We create a dummy state for variables to be written to, but we don't keep it around
