@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use crate::errors::Error;
 use crate::utils::{Span, Spanned};
@@ -851,7 +852,10 @@ impl ComponentDefinition {
 
         // Add rest param if defined
         if let Some(ref rest_name) = self.rest_param_name {
-            context.insert_value(rest_name.clone(), Value::from(rest_map));
+            context.insert_value(
+                rest_name.clone(),
+                ValueInner::Map(Arc::new(rest_map)).into(),
+            );
         }
 
         // Add body if provided
