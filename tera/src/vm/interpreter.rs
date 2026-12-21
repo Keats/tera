@@ -400,7 +400,10 @@ impl<'tera> VirtualMachine<'tera> {
                         }
                         elems.reverse();
                         let map: crate::value::Map = elems.into_iter().collect();
-                        state.stack.push(Value::from(map), current_ip..=current_ip)
+                        state.stack.push(
+                            ValueInner::Map(Arc::new(map)).into(),
+                            current_ip..=current_ip,
+                        )
                     }
                 }
                 Instruction::BuildMapWithSpreads(entry_types) => {
@@ -430,9 +433,10 @@ impl<'tera> VirtualMachine<'tera> {
                         }
                     }
 
-                    state
-                        .stack
-                        .push(Value::from(result_map), current_ip..=current_ip);
+                    state.stack.push(
+                        ValueInner::Map(Arc::new(result_map)).into(),
+                        current_ip..=current_ip,
+                    );
                 }
                 Instruction::BuildList(num_elem) => {
                     let mut elems = Vec::with_capacity(*num_elem);
