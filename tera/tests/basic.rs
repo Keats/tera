@@ -239,3 +239,21 @@ fn filter_not_safe_gets_autoescaped() {
     let out = tera.render("tpl.html", &ctx).unwrap();
     assert!(out.contains("&lt;b&gt;"));
 }
+
+#[test]
+fn nested_includes_borrow_the_callers_scope() {
+    let mut tera = Tera::default();
+    tera.global_context().insert("site", "shop");
+    tera.add_raw_templates([
+        ("page.html", r#"{% set label = "page" %}{% for item in items %}{% include "row.html" %}{{label}}{% endfor %}"#),
+        ("row.html", r#"{% set label = "row" %}{% include "cell.html" %}"#),
+        ("cell.html", "{{site}}/{{label}}/{{item.name}}/{{item.name | upper}}/"),
+    ]).unwrap();
+    let mut ctx = Context::new();
+    ctx.insert("label", "context");
+    ctx.insert("items", &[HashMap::from([("name", "a&b")])]);
+    assert_eq!(
+        tera.render("page.html", &ctx).unwrap(),
+        "shop/row/a&amp;b/A&amp;B/page"
+    );
+}

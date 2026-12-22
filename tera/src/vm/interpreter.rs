@@ -10,7 +10,7 @@ use crate::vm::for_loop::ForLoop;
 use crate::vm::stack::{SpanRange, combine_spans};
 
 use crate::args::Kwargs;
-use crate::vm::state::{MAGICAL_DUMP_VAR, State};
+use crate::vm::state::State;
 use crate::{Context, Tera};
 
 const MAX_COMPONENT_RECURSION_DEPTH: usize = 20;
@@ -355,15 +355,20 @@ impl<'tera> VirtualMachine<'tera> {
                             top_span
                         );
                     }
-                    self.write_value(&top, state, output)?;
+                    self.write_value(
+                        &top,
+                        &mut state.capture_buffers,
+                        &mut state.escape_buffer,
+                        output,
+                    )?;
                 }
                 Instruction::Set(name) => {
                     let (val, _) = state.stack.pop();
-                    state.store_local(name, val);
+                    state.scope.store_local(name, val);
                 }
                 Instruction::SetGlobal(name) => {
                     let (val, _) = state.stack.pop();
-                    state.store_global(name, val);
+                    state.scope.store_global(name, val);
                 }
                 Instruction::Include(name) => {
                     let res = if state.capture_buffers.is_empty() {
@@ -671,42 +676,42 @@ impl<'tera> VirtualMachine<'tera> {
                         );
                     }
 
-                    if matches!(instr, Instruction::StartIterateComprehension(_)) {
-                        state.for_loops.push(ForLoop::new_comprehension(container));
-                    } else {
-                        state.for_loops.push(ForLoop::new(container));
-                    }
+                    let is_comprehension =
+                        matches!(instr, Instruction::StartIterateComprehension(_));
+                    state
+                        .scope
+                        .for_loops
+                        .push(ForLoop::new(container, is_comprehension));
                 }
                 Instruction::StoreLocal(name) => {
-                    if let Some(for_loop) = state.for_loops.last_mut() {
+                    if let Some(for_loop) = state.scope.for_loops.last_mut() {
                         for_loop.store_local(name.as_str());
                     }
                 }
                 Instruction::Iterate(end_ip) => {
-                    if let Some(for_loop) = state.for_loops.last_mut() {
-                        if for_loop.is_over() {
+                    if let Some(for_loop) = state.scope.for_loops.last_mut() {
+                        if !for_loop.advance() {
                             ip = *end_ip;
                             continue;
                         }
-                        for_loop.advance();
                         for_loop.end_ip = *end_ip;
                     }
                 }
                 Instruction::StoreDidNotIterate => {
-                    if let Some(for_loop) = state.for_loops.last() {
+                    if let Some(for_loop) = state.scope.for_loops.last() {
                         state
                             .stack
                             .push(Value::from(!for_loop.iterated()), current_ip..=current_ip);
                     }
                 }
                 Instruction::Break => {
-                    if let Some(for_loop) = state.for_loops.last_mut() {
+                    if let Some(for_loop) = state.scope.for_loops.last_mut() {
                         ip = for_loop.end_ip;
                         continue;
                     }
                 }
                 Instruction::PopLoop => {
-                    state.for_loops.pop();
+                    state.scope.for_loops.pop();
                 }
                 Instruction::AppendToList => {
                     let (val, _) = state.stack.pop();
@@ -806,101 +811,56 @@ impl<'tera> VirtualMachine<'tera> {
                     }
                 }
                 // Combined instructions
-                Instruction::LoadPath(path) => {
+                Instruction::LoadPath(path) | Instruction::WritePath(path) => {
                     let chunk = state.chunk.expect("to have a chunk");
-                    let mut val = if path.len() == 1 && path[0] == MAGICAL_DUMP_VAR {
-                        state.dump_context()
-                    } else {
-                        state.get_value(&path[0])
-                    };
-                    let num_attrs = path.len() - 1;
-                    if num_attrs > 0 {
-                        if val.is_undefined() {
-                            let span = chunk
-                                .get_span_at(current_ip, 0)
-                                .expect("to have a span for error");
-                            return Err(self.undefined_var_error(state, chunk, &path[0], span));
-                        }
-                        let mut cur: &Value = &val;
-                        let mut undefined_tail = false;
-                        for (k, attr) in path[1..].iter().enumerate() {
-                            if cur.is_undefined() {
-                                let span = chunk
-                                    .get_span_at(current_ip, k + 1)
-                                    .expect("to have a span for error");
-                                return Err(self.undefined_field_error(cur, attr, span, chunk));
-                            }
-                            match cur.get_attr(attr) {
-                                Some(next) => cur = next,
-                                None => {
-                                    if k + 1 < num_attrs {
-                                        let span = chunk
-                                            .get_span_at(current_ip, k + 1)
-                                            .expect("to have a span for error");
-                                        return Err(
-                                            self.undefined_field_error(cur, attr, span, chunk)
-                                        );
-                                    }
-                                    undefined_tail = true;
-                                    break;
-                                }
-                            }
-                        }
-                        val = if undefined_tail {
-                            Value::undefined()
-                        } else {
-                            cur.clone()
-                        };
-                    }
-                    state.stack.push(val, current_ip..=current_ip);
-                }
-                Instruction::WritePath(path) => {
-                    let chunk = state.chunk.expect("to have a chunk");
-                    let root = if path.len() == 1 && path[0] == MAGICAL_DUMP_VAR {
-                        state.dump_context()
-                    } else {
-                        state.get_value(&path[0])
-                    };
+                    let root = state.scope.get_value(&path[0]);
                     if root.is_undefined() {
                         let span = chunk
                             .get_span_at(current_ip, 0)
                             .expect("to have a span for error");
                         return Err(self.undefined_var_error(state, chunk, &path[0], span));
                     }
-                    let num_attrs = path.len() - 1;
-                    let val: &Value = if num_attrs > 0 {
-                        let mut cur: &Value = &root;
-                        for (k, attr) in path[1..].iter().enumerate() {
-                            match cur.get_attr(attr) {
-                                Some(next) => cur = next,
-                                None => {
-                                    let span = chunk
-                                        .get_span_at(current_ip, k + 1)
-                                        .expect("to have a span for error");
-                                    return Err(self.undefined_field_error(cur, attr, span, chunk));
-                                }
+                    let load = matches!(instr, Instruction::LoadPath(_));
+                    let undefined;
+                    let mut val = root.as_ref();
+                    for (i, attr) in path.iter().enumerate().skip(1) {
+                        match val.get_attr(attr) {
+                            Some(next) => val = next,
+                            None if load && i + 1 == path.len() && !val.is_undefined() => {
+                                undefined = Value::undefined();
+                                val = &undefined;
+                                break;
+                            }
+                            None => {
+                                let span = chunk
+                                    .get_span_at(current_ip, i)
+                                    .expect("to have a span for error");
+                                return Err(self.undefined_field_error(val, attr, span, chunk));
                             }
                         }
-                        cur
-                    } else {
-                        &root
-                    };
-
-                    if val.is_undefined() {
-                        let span = chunk
-                            .get_span_at(current_ip, num_attrs)
-                            .expect("to have a span for error");
-                        return Err(self.rendering_error(
-                            format!(
-                                "Field `{}` exists but its value is undefined",
-                                path[num_attrs]
-                            ),
-                            chunk,
-                            span,
-                        ));
                     }
 
-                    self.write_value(val, state, output)?;
+                    if load {
+                        state.stack.push(val.clone(), current_ip..=current_ip);
+                    } else {
+                        if val.is_undefined() {
+                            let last = path.len() - 1;
+                            let span = chunk
+                                .get_span_at(current_ip, last)
+                                .expect("to have a span for error");
+                            return Err(self.rendering_error(
+                                format!("Field `{}` exists but its value is undefined", path[last]),
+                                chunk,
+                                span,
+                            ));
+                        }
+                        self.write_value(
+                            val,
+                            &mut state.capture_buffers,
+                            &mut state.escape_buffer,
+                            output,
+                        )?;
+                    }
                 }
             }
 
@@ -914,29 +874,30 @@ impl<'tera> VirtualMachine<'tera> {
     fn write_value(
         &self,
         value: &Value,
-        state: &mut State<'tera>,
+        capture_buffers: &mut [Vec<u8>],
+        escape_buffer: &mut Vec<u8>,
         output: &mut impl Write,
     ) -> TeraResult<()> {
         if !self.autoescape_enabled() || value.is_safe() {
-            if let Some(captured) = state.capture_buffers.last_mut() {
+            if let Some(captured) = capture_buffers.last_mut() {
                 value.format(captured)?;
             } else {
                 value.format(output)?;
             }
         } else if let ValueInner::String(s) = &value.inner {
-            if let Some(captured) = state.capture_buffers.last_mut() {
+            if let Some(captured) = capture_buffers.last_mut() {
                 (self.tera.escape_fn)(s.as_str(), captured)?;
             } else {
                 (self.tera.escape_fn)(s.as_str(), output)?;
             }
         } else {
             // Avoiding String as much as possible for composite values.
-            state.escape_buffer.clear();
-            value.format(&mut state.escape_buffer)?;
+            escape_buffer.clear();
+            value.format(escape_buffer)?;
             // SAFETY: the buffer was just filled by Value::format, which only
             // writes valid UTF-8
-            let escaped = unsafe { std::str::from_utf8_unchecked(&state.escape_buffer) };
-            if let Some(captured) = state.capture_buffers.last_mut() {
+            let escaped = unsafe { std::str::from_utf8_unchecked(escape_buffer) };
+            if let Some(captured) = capture_buffers.last_mut() {
                 (self.tera.escape_fn)(escaped, captured)?;
             } else {
                 (self.tera.escape_fn)(escaped, output)?;
@@ -952,7 +913,7 @@ impl<'tera> VirtualMachine<'tera> {
         name: &str,
         span: &Span,
     ) -> Error {
-        let available_vars = state.available_variables();
+        let available_vars = state.scope.available_variables();
         let msg = if available_vars.iter().any(|x| x == name) {
             format!("Variable `{name}` exists but its value is undefined")
         } else {
@@ -1056,12 +1017,12 @@ impl<'tera> VirtualMachine<'tera> {
         // We create a dummy state for variables to be written to, but we don't keep it around
         let mut include_state = State::new_with_chunk(
             self.tera,
-            state.context,
+            state.scope.context,
             &tpl.chunk,
             // We use the current template autoescape, not the one being included
             self.autoescape_enabled(),
         );
-        include_state.include_parent = Some(state);
+        include_state.scope.include_parent = Some(&state.scope);
         include_state.component_parent = Some(state);
         vm.interpret(&mut include_state, output)?;
         Ok(())
@@ -1103,7 +1064,7 @@ impl<'tera> VirtualMachine<'tera> {
             &self.template.chunk
         };
         let mut state = State::new_with_chunk(self.tera, context, chunk, self.autoescape_enabled());
-        state.global_context = Some(global_context);
+        state.scope.global_context = Some(global_context);
 
         if let Some(block) = block_name {
             state.capture_block = Some(block);

@@ -1400,7 +1400,7 @@ impl Tera {
             .expect("Component source template must exist");
 
         let mut parent = State::new(implicits);
-        parent.global_context = Some(&self.global_context);
+        parent.scope.global_context = Some(&self.global_context);
 
         // Build the component context by validating and applying defaults
         let body_value = body.map(Value::safe_string);
