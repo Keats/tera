@@ -8,7 +8,7 @@ use crate::utils;
 use crate::value::number::Number;
 use crate::value::{FunctionResult, Key, Map, ValueKind};
 use crate::vm::state::State;
-use crate::{HashMap, HashSet, StringInput, Value};
+use crate::{HashSet, StringInput, Value};
 
 /// The filter function type definition
 pub trait Filter<Arg, Res: FunctionResult>: Sync + Send + 'static {
@@ -693,7 +693,10 @@ pub(crate) fn group_by(val: &[Value], kwargs: Kwargs, _: &State) -> TeraResult<M
     }
 
     let attribute = kwargs.must_get::<&str>("attribute")?;
-    let mut grouped: HashMap<Key, Vec<Value>> = HashMap::new();
+    #[cfg(feature = "preserve_order")]
+    let mut grouped: indexmap::IndexMap<Key, Vec<Value>> = indexmap::IndexMap::new();
+    #[cfg(not(feature = "preserve_order"))]
+    let mut grouped: crate::HashMap<Key, Vec<Value>> = crate::HashMap::new();
     for (i, v) in val.iter().enumerate() {
         match v.get_from_path(attribute) {
             None => {
@@ -705,11 +708,7 @@ pub(crate) fn group_by(val: &[Value], kwargs: Kwargs, _: &State) -> TeraResult<M
             Some(x) if x.is_none() => (),
             Some(x) => {
                 let key = x.as_key()?;
-                if let Some(arr) = grouped.get_mut(&key) {
-                    arr.push(v.clone());
-                } else {
-                    grouped.insert(key, vec![v.clone()]);
-                }
+                grouped.entry(key).or_default().push(v.clone());
             }
         }
     }
@@ -917,6 +916,35 @@ mod tests {
             round(2.245, Kwargs::from([("precision", 2.into())]), &state).unwrap(),
             (2.25).into()
         );
+    }
+
+    #[cfg(feature = "preserve_order")]
+    #[test]
+    fn group_by_keeps_first_seen_order() {
+        let ctx = Context::new();
+        let state = State::new(&ctx);
+        let years = [
+            2025, 2018, 2023, 2018, 2020, 2016, 2025, 2021, 2019, 2024, 2017, 2022,
+        ];
+        let posts: Vec<Value> = years
+            .iter()
+            .map(|year| {
+                let mut post = Map::new();
+                post.insert("year".into(), (*year).into());
+                Value::from(post)
+            })
+            .collect();
+
+        let grouped =
+            group_by(&posts, Kwargs::from([("attribute", "year".into())]), &state).unwrap();
+        let keys: Vec<String> = grouped.keys().map(|k| k.to_string()).collect();
+        assert_eq!(
+            keys,
+            [
+                "2025", "2018", "2023", "2020", "2016", "2021", "2019", "2024", "2017", "2022"
+            ]
+        );
+        assert_eq!(grouped[&Key::I64(2018)].len(), Some(2));
     }
 
     #[cfg(feature = "unicode")]
