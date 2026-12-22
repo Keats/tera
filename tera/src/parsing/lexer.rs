@@ -680,8 +680,9 @@ fn whitespace_filter<'a, I: Iterator<Item = Result<(Token<'a>, Span), Error>>>(
         Some(Ok((Token::Content(mut data), span))) => {
             handle_content_tokens!(data, span, false)
         }
-        Some(Ok((Token::RawContent(_, mut data, ws_end), span))) => {
-            handle_content_tokens!(data, span, ws_end)
+        Some(Ok((Token::RawContent(_, data, ws_end), span))) => {
+            remove_leading_ws = ws_end;
+            Some(Ok((Token::Content(data), span)))
         }
         rv @ Some(Ok((Token::VariableEnd(true), _))) | rv @ Some(Ok((Token::TagEnd(true), _))) => {
             remove_leading_ws = true;

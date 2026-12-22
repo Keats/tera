@@ -6,4 +6,7 @@ input_file: tera/src/snapshot_tests/rendering_inputs/success/ws.txt
 2
   2
  {{2}} 
-HEYhello
+HEYhello  indented  2
+  keepafter
+  keep  after
+  a  |

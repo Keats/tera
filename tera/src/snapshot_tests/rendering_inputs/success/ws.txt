@@ -4,3 +4,7 @@
 {% filter upper -%} hey {%- endfilter %}
   {{- "hello" }}
 {#- "hello" -#}
+{% set var = 2 -%}{% raw %}  indented  {% endraw %}{{- var }}
+{% raw %}  keep{% endraw -%}  after
+{% set var = 2 -%}{% raw %}  keep{% endraw %}  after
+{% raw %}  a  {% endraw %}{#- comment #}|
