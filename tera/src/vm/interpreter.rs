@@ -886,6 +886,20 @@ impl<'tera> VirtualMachine<'tera> {
                         &root
                     };
 
+                    if val.is_undefined() {
+                        let span = chunk
+                            .get_span_at(current_ip, num_attrs)
+                            .expect("to have a span for error");
+                        return Err(self.rendering_error(
+                            format!(
+                                "Field `{}` exists but its value is undefined",
+                                path[num_attrs]
+                            ),
+                            chunk,
+                            span,
+                        ));
+                    }
+
                     self.write_value(val, state, output)?;
                 }
             }
