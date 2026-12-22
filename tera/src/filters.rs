@@ -250,11 +250,11 @@ pub(crate) fn truncate(val: &str, kwargs: Kwargs, _: &State) -> TeraResult<Strin
     #[cfg(feature = "unicode")]
     {
         use unicode_segmentation::UnicodeSegmentation;
-        let graphemes = val.grapheme_indices(true).collect::<Vec<(usize, &str)>>();
-        if length >= graphemes.len() {
-            return Ok(val.to_string());
+        // Stop at the cut instead of walking the whole string
+        match val.grapheme_indices(true).nth(length) {
+            Some((byte_idx, _)) => Ok(val[..byte_idx].to_string() + end),
+            None => Ok(val.to_string()),
         }
-        Ok(val[..graphemes[length].0].to_string() + end)
     }
 
     #[cfg(not(feature = "unicode"))]
@@ -961,6 +961,24 @@ mod tests {
     }
 
     #[cfg(not(feature = "unicode"))]
+    #[cfg(feature = "unicode")]
+    #[test]
+    fn truncate_counts_graphemes() {
+        let ctx = Context::new();
+        let state = State::new(&ctx);
+        // "e" with a combining accent is one grapheme made of two chars
+        let inputs = [
+            ("e\u{301}ab", 1, "e\u{301}…"),
+            ("ae\u{301}", 2, "ae\u{301}"),
+            ("abc", 0, "…"),
+        ];
+
+        for (input, length, expected) in inputs {
+            let out = truncate(input, Kwargs::from([("length", length.into())]), &state).unwrap();
+            assert_eq!(out, expected);
+        }
+    }
+
     #[test]
     fn truncate_splits_on_char_boundary() {
         let ctx = Context::new();
