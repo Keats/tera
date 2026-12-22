@@ -12,14 +12,9 @@ use crate::{Context, Error, EscapeFn, HashMap, Tera, Value, escape_html};
 /// Special string indicating request to dump context
 pub(crate) static MAGICAL_DUMP_VAR: &str = "__tera_context";
 
-/// The state of the interpreter.
-/// We pass it around rather than put it on the VM to avoid multiple borrow issues
-/// when dealing with inheritance.
+/// All the variables available while rendering.
 #[derive(Debug)]
-pub struct State<'tera> {
-    pub(crate) stack: Stack,
-    /// It can be None for things like tests as we don't expose Chunk outside of the crate
-    pub(crate) chunk: Option<&'tera Chunk>,
+pub(crate) struct Scope<'tera> {
     pub(crate) for_loops: Vec<ForLoop<'tera>>,
     /// Any variables with {% set %} outside a for loop or {% set_global %} will be stored here
     /// Locals set in a for loop are set in `for_loops`
@@ -28,6 +23,120 @@ pub struct State<'tera> {
     pub(crate) context: &'tera Context,
     /// The global context from Tera, checked after user context
     pub(crate) global_context: Option<&'tera Context>,
+    /// Used in includes only
+    pub(crate) include_parent: Option<&'tera Scope<'tera>>,
+}
+
+impl<'t> Scope<'t> {
+    pub(crate) fn store_local(&mut self, name: &'t str, value: Value) {
+        if let Some(forloop) = self.for_loops.last_mut() {
+            forloop.store(name, value);
+        } else {
+            self.store_global(name, value);
+        }
+    }
+
+    pub(crate) fn store_global(&mut self, name: &'t str, value: Value) {
+        self.set_variables.insert(name, value);
+    }
+
+    /// Loads the value with the current name on the stack
+    /// It goes in the following order for scopes:
+    /// 1. All loops from the inner to the outer
+    /// 2. set_variables
+    /// 3. include_parent
+    /// 4. self.context (user context)
+    /// 5. self.global_context (Tera's global context) or return Value::Undefined
+    ///
+    /// We only return an owned value for the loop.* variables and for undefined.
+    #[inline]
+    pub(crate) fn get_value(&self, name: &str) -> Cow<'_, Value> {
+        for forloop in self.for_loops.iter().rev() {
+            if let Some(value) = forloop.get(name) {
+                return value;
+            }
+        }
+        if let Some(value) = self.set_variables.get(name) {
+            return Cow::Borrowed(value);
+        }
+        if let Some(parent) = self.include_parent {
+            let value = parent.get_value(name);
+            if !value.is_undefined() {
+                return value;
+            }
+        }
+        self.context
+            .data
+            .get(name)
+            .or_else(|| self.global_context?.data.get(name))
+            .map(Cow::Borrowed)
+            .unwrap_or_else(|| Cow::Owned(Value::undefined()))
+    }
+
+    fn dump_context(&self) -> Value {
+        let mut context = crate::HashMap::new();
+        // Add global context first (lowest priority)
+        if let Some(global) = self.global_context {
+            for (k, v) in &global.data {
+                context.insert(k.to_string(), v.clone());
+            }
+        }
+        // User context overrides global
+        for (k, v) in &self.context.data {
+            context.insert(k.to_string(), v.clone());
+        }
+        // set_variables override user context
+        for (k, v) in &self.set_variables {
+            context.insert(k.to_string(), v.clone());
+        }
+
+        for forloop in &self.for_loops {
+            for (k, v) in &forloop.context {
+                context.insert(k.to_string(), v.clone());
+            }
+        }
+
+        context.into()
+    }
+
+    /// Returns a sorted list of all available variable names in the current scope.
+    /// Used for error messages only.
+    pub(crate) fn available_variables(&self) -> Vec<String> {
+        let mut vars = std::collections::BTreeSet::new();
+
+        if let Some(global) = self.global_context {
+            for k in global.data.keys() {
+                vars.insert(k.to_string());
+            }
+        }
+
+        for k in self.context.data.keys() {
+            vars.insert(k.to_string());
+        }
+
+        for k in self.set_variables.keys() {
+            vars.insert(k.to_string());
+        }
+
+        for forloop in &self.for_loops {
+            for k in forloop.context.keys() {
+                vars.insert(k.to_string());
+            }
+        }
+
+        vars.into_iter().collect()
+    }
+}
+
+/// The state of the interpreter.
+/// We pass it around rather than put it on the VM to avoid multiple borrow issues
+/// when dealing with inheritance.
+#[derive(Debug)]
+pub struct State<'tera> {
+    pub(crate) stack: Stack,
+    /// It can be None for things like tests as we don't expose Chunk outside of the crate
+    pub(crate) chunk: Option<&'tera Chunk>,
+    pub(crate) scope: Scope<'tera>,
     /// The state that called this component.
     /// We pass it for components since they can use implicit (@value) parameters and we still
     /// want to reach the scope of whoever called us. This is only used for getting the kwargs
@@ -37,8 +146,6 @@ pub struct State<'tera> {
     pub(crate) capture_buffers: Vec<Vec<u8>>,
     /// Scratch buffer for escaping output to avoid per-write allocations
     pub(crate) escape_buffer: Vec<u8>,
-    /// Used in includes only
-    pub(crate) include_parent: Option<&'tera State<'tera>>,
     /// Which block we are asked to render
     pub(crate) capture_block: Option<&'tera str>,
     /// The buffer just for the one block we want to return
@@ -77,15 +184,17 @@ impl<'t> State<'t> {
     pub fn new(context: &'t Context) -> Self {
         Self {
             stack: Stack::new(),
-            for_loops: Vec::new(),
-            set_variables: BTreeMap::new(),
-            context,
-            global_context: None,
+            scope: Scope {
+                include_parent: None,
+                for_loops: Vec::new(),
+                set_variables: BTreeMap::new(),
+                context,
+                global_context: None,
+            },
             component_parent: None,
             chunk: None,
             capture_buffers: Vec::new(),
             escape_buffer: Vec::new(),
-            include_parent: None,
             capture_block: None,
             block_buffer: Vec::new(),
             block_captured: false,
@@ -97,62 +206,12 @@ impl<'t> State<'t> {
         }
     }
 
-    pub(crate) fn store_local(&mut self, name: &'t str, value: Value) {
-        if let Some(forloop) = self.for_loops.last_mut() {
-            forloop.store(name, value);
-        } else {
-            self.store_global(name, value);
-        }
-    }
-
-    pub(crate) fn store_global(&mut self, name: &'t str, value: Value) {
-        self.set_variables.insert(name, value);
-    }
-
-    /// Loads the value with the current name on the stack
-    /// It goes in the following order for scopes:
-    /// 1. All loops from the inner to the outer
-    /// 2. set_variables
-    /// 3. include_parent
-    /// 4. self.context (user context)
-    /// 5. self.global_context (Tera's global context) or return Value::Undefined
-    pub(crate) fn get_value(&self, name: &str) -> Value {
-        for forloop in self.for_loops.iter().rev() {
-            if let Some(v) = forloop.get(name) {
-                return v;
-            }
-        }
-
-        if let Some(val) = self.set_variables.get(name) {
-            return val.clone();
-        }
-
-        if let Some(parent) = self.include_parent {
-            let val = parent.get_value(name);
-            if !val.is_undefined() {
-                return val;
-            }
-        }
-
-        if let Some(val) = self.context.data.get(name) {
-            return val.clone();
-        }
-
-        if let Some(global) = self.global_context
-            && let Some(val) = global.data.get(name)
-        {
-            return val.clone();
-        }
-
-        Value::undefined()
-    }
-
     /// Loads the value for an `@implicit` component argument: the normal lookup first so locals
     /// shadow like they do anywhere else, then the scope of whoever called us.
     pub(crate) fn get_implicit_value(&self, name: &str) -> Value {
-        let val = self.get_value(name);
+        let val = self.scope.get_value(name);
         if !val.is_undefined() {
-            return val;
+            return val.into_owned();
         }
 
         match self.component_parent {
@@ -169,7 +228,7 @@ impl<'t> State<'t> {
     where
         for<'a> T: ArgFromValue<'a, Output = T>,
     {
-        let value = self.get_value(name);
+        let value = self.scope.get_value(name);
         if value.is_undefined() {
             Ok(None)
         } else {
@@ -215,38 +274,13 @@ impl<'t> State<'t> {
         Ok(escaped)
     }
 
-    pub(crate) fn dump_context(&self) -> Value {
-        let mut context = crate::HashMap::new();
-        // Add global context first (lowest priority)
-        if let Some(global) = self.global_context {
-            for (k, v) in &global.data {
-                context.insert(k.to_string(), v.clone());
-            }
-        }
-        // User context overrides global
-        for (k, v) in &self.context.data {
-            context.insert(k.to_string(), v.clone());
-        }
-        // set_variables override user context
-        for (k, v) in &self.set_variables {
-            context.insert(k.to_string(), v.clone());
-        }
-
-        for forloop in &self.for_loops {
-            for (k, v) in &forloop.context {
-                context.insert(k.to_string(), v.clone());
-            }
-        }
-
-        context.into()
-    }
-
     pub(crate) fn load_name(&mut self, name: &str, span_idx: u32) {
-        if name == MAGICAL_DUMP_VAR {
-            self.stack.push(self.dump_context(), span_idx..=span_idx);
+        let value = if name == MAGICAL_DUMP_VAR {
+            self.scope.dump_context()
         } else {
-            self.stack.push(self.get_value(name), span_idx..=span_idx);
-        }
+            self.scope.get_value(name).into_owned()
+        };
+        self.stack.push(value, span_idx..=span_idx);
     }
 
     /// Call a filter by name. Used by filters like `map` that need to apply other filters.
@@ -264,34 +298,6 @@ impl<'t> State<'t> {
                 "Filter `{name}` is not registered"
             ))),
         }
-    }
-
-    /// Returns a sorted list of all available variable names in the current scope.
-    /// Used for error messages only.
-    pub(crate) fn available_variables(&self) -> Vec<String> {
-        let mut vars = std::collections::BTreeSet::new();
-
-        if let Some(global) = self.global_context {
-            for k in global.data.keys() {
-                vars.insert(k.to_string());
-            }
-        }
-
-        for k in self.context.data.keys() {
-            vars.insert(k.to_string());
-        }
-
-        for k in self.set_variables.keys() {
-            vars.insert(k.to_string());
-        }
-
-        for forloop in &self.for_loops {
-            for k in forloop.context.keys() {
-                vars.insert(k.to_string());
-            }
-        }
-
-        vars.into_iter().collect()
     }
 }
 
