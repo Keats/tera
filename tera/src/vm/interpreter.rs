@@ -753,6 +753,18 @@ impl<'tera> VirtualMachine<'tera> {
                 Instruction::StrConcat => {
                     let (b, b_span) = state.stack.pop();
                     let (a, a_span) = state.stack.pop();
+                    if a.is_undefined() {
+                        rendering_error!(
+                            "Cannot concatenate an undefined value".to_string(),
+                            a_span
+                        );
+                    }
+                    if b.is_undefined() {
+                        rendering_error!(
+                            "Cannot concatenate an undefined value".to_string(),
+                            b_span
+                        );
+                    }
                     let c_span = combine_spans(&a_span, &b_span);
 
                     let result = match (&a.inner, &b.inner) {

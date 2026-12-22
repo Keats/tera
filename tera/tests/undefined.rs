@@ -35,6 +35,12 @@ fn handles_undefined_correctly() {
         ("{{ m.key.foo | default(value='fallback') }}", None),
         ("{{ hey | safe }}", None),
         ("{{ m.key | safe }}", None),
+        ("{{ hey ~ 'x' }}", None),
+        ("{{ 'x' ~ hey }}", None),
+        ("{{ m.key ~ 'x' }}", None),
+        ("{{ 'x' ~ m.key }}", None),
+        ("{{ 'x' ~ none }}", Some("x")),
+        ("{{ 'x' ~ (hey or 'y') }}", Some("xy")),
     ];
 
     for (input, expected) in tests {
