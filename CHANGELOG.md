@@ -7,6 +7,9 @@
 - Error when the safe filter receives an undefined value
 - Add `Tera::get_referenced_templates` to know which template files are required to render a given template
 - Print `none` inside of arrays/map when the value is Value::None instead of nothing
+- Error when trying to write an undefined map field
+- Error when concatenating undefined values
+- Do not trim inside raw blocks with whitespace controls
 
 
 ## 2.4.0 (2026-09-11)
