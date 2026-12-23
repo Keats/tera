@@ -248,21 +248,16 @@ pub(crate) fn truncate(val: &str, kwargs: Kwargs, _: &State) -> TeraResult<Strin
     let end = kwargs.get::<&str>("end")?.unwrap_or("…");
 
     #[cfg(feature = "unicode")]
-    {
+    let cut = {
         use unicode_segmentation::UnicodeSegmentation;
-        // Stop at the cut instead of walking the whole string
-        match val.grapheme_indices(true).nth(length) {
-            Some((byte_idx, _)) => Ok(val[..byte_idx].to_string() + end),
-            None => Ok(val.to_string()),
-        }
-    }
-
+        val.grapheme_indices(true).nth(length)
+    };
     #[cfg(not(feature = "unicode"))]
-    {
-        match val.char_indices().nth(length) {
-            Some((byte_idx, _)) => Ok(val[..byte_idx].to_string() + end),
-            None => Ok(val.to_string()),
-        }
+    let cut = val.char_indices().nth(length);
+
+    match cut {
+        Some((byte_idx, _)) => Ok(val[..byte_idx].to_string() + end),
+        None => Ok(val.to_string()),
     }
 }
 
