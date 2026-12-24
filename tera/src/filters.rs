@@ -947,22 +947,10 @@ mod tests {
     fn can_truncate_graphemes() {
         let ctx = Context::new();
         let state = State::new(&ctx);
-        let inputs = vec![("日本語", 2, "日本…"), ("👨‍👩‍👧‍👦 family", 5, "👨‍👩‍👧‍👦 fam…")];
-
-        for (input, length, expected) in inputs {
-            let out = truncate(input, Kwargs::from([("length", length.into())]), &state).unwrap();
-            assert_eq!(out, expected);
-        }
-    }
-
-    #[cfg(not(feature = "unicode"))]
-    #[cfg(feature = "unicode")]
-    #[test]
-    fn truncate_counts_graphemes() {
-        let ctx = Context::new();
-        let state = State::new(&ctx);
-        // "e" with a combining accent is one grapheme made of two chars
-        let inputs = [
+        let inputs = vec![
+            ("日本語", 2, "日本…"),
+            ("👨‍👩‍👧‍👦 family", 5, "👨‍👩‍👧‍👦 fam…"),
+            // "e" with a combining accent is one grapheme made of two chars
             ("e\u{301}ab", 1, "e\u{301}…"),
             ("ae\u{301}", 2, "ae\u{301}"),
             ("abc", 0, "…"),
@@ -974,6 +962,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "unicode"))]
     #[test]
     fn truncate_splits_on_char_boundary() {
         let ctx = Context::new();
