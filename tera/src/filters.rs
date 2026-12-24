@@ -248,21 +248,16 @@ pub(crate) fn truncate(val: &str, kwargs: Kwargs, _: &State) -> TeraResult<Strin
     let end = kwargs.get::<&str>("end")?.unwrap_or("…");
 
     #[cfg(feature = "unicode")]
-    {
+    let cut = {
         use unicode_segmentation::UnicodeSegmentation;
-        let graphemes = val.grapheme_indices(true).collect::<Vec<(usize, &str)>>();
-        if length >= graphemes.len() {
-            return Ok(val.to_string());
-        }
-        Ok(val[..graphemes[length].0].to_string() + end)
-    }
-
+        val.grapheme_indices(true).nth(length)
+    };
     #[cfg(not(feature = "unicode"))]
-    {
-        match val.char_indices().nth(length) {
-            Some((byte_idx, _)) => Ok(val[..byte_idx].to_string() + end),
-            None => Ok(val.to_string()),
-        }
+    let cut = val.char_indices().nth(length);
+
+    match cut {
+        Some((byte_idx, _)) => Ok(val[..byte_idx].to_string() + end),
+        None => Ok(val.to_string()),
     }
 }
 
@@ -952,7 +947,14 @@ mod tests {
     fn can_truncate_graphemes() {
         let ctx = Context::new();
         let state = State::new(&ctx);
-        let inputs = vec![("日本語", 2, "日本…"), ("👨‍👩‍👧‍👦 family", 5, "👨‍👩‍👧‍👦 fam…")];
+        let inputs = vec![
+            ("日本語", 2, "日本…"),
+            ("👨‍👩‍👧‍👦 family", 5, "👨‍👩‍👧‍👦 fam…"),
+            // "e" with a combining accent is one grapheme made of two chars
+            ("e\u{301}ab", 1, "e\u{301}…"),
+            ("ae\u{301}", 2, "ae\u{301}"),
+            ("abc", 0, "…"),
+        ];
 
         for (input, length, expected) in inputs {
             let out = truncate(input, Kwargs::from([("length", length.into())]), &state).unwrap();
