@@ -145,7 +145,8 @@ impl Template {
     }
 }
 
-/// Recursive fn that finds all the includes to detect if there are some cycles
+/// Recursive fn that finds all the includes (including through `extends` chains)
+/// to detect if there are some cycles
 pub(crate) fn check_include_cycles(tera: &Tera, start: &Template) -> Result<(), Error> {
     let mut stack: Vec<String> = vec![start.name.clone()];
     let mut visited: HashSet<String> = HashSet::new();
@@ -155,12 +156,16 @@ pub(crate) fn check_include_cycles(tera: &Tera, start: &Template) -> Result<(), 
         stack: &mut Vec<String>,
         visited: &mut HashSet<String>,
     ) -> Result<(), Error> {
-        let mut names: Vec<&String> = current.include_calls.keys().collect();
-        names.sort();
-        for include_name in names {
-            let Some(resolved) = tera.resolve_template_name(include_name) else {
-                continue;
-            };
+        let mut names: Vec<&str> = current
+            .include_calls
+            .keys()
+            .map(String::as_str)
+            .chain(current.extends.as_deref())
+            .filter_map(|name| tera.resolve_template_name(name))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        for resolved in names {
             if stack.iter().any(|s| s == resolved) {
                 let mut chain = stack.clone();
                 chain.push(resolved.to_string());

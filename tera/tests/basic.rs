@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use tera::{Context, Filter, Function, Kwargs, State, Tera};
+use tera::{Context, ErrorKind, Filter, Function, Kwargs, State, Tera};
 
 #[derive(Serialize)]
 struct Test {
@@ -255,5 +255,139 @@ fn nested_includes_borrow_the_callers_scope() {
     assert_eq!(
         tera.render("page.html", &ctx).unwrap(),
         "shop/row/a&amp;b/A&amp;B/page"
+    );
+}
+
+#[test]
+fn include_template_that_extends_parent() {
+    let mut tera = Tera::default();
+    tera.add_raw_templates([
+        (
+            "card_base.html",
+            r#"{% set tag = "card" %}<div class="{{ tag }}"><h3>{% block title %}Default{% endblock %}</h3><p>{% block body %}base{% endblock %}</p></div>"#,
+        ),
+        (
+            "card_mid.html",
+            r#"{% extends "card_base.html" %}{% block body %}{{ super() }} + {{ item }}{% endblock %}"#,
+        ),
+        (
+            "card_child.html",
+            r#"{% extends "card_mid.html" %}{% block title %}Custom ({{ label }}){% endblock %}"#,
+        ),
+        ("card_passthrough.html", r#"{% extends "card_base.html" %}"#),
+        (
+            "page.html",
+            r#"{% set label = "A&B" %}{% for item in items %}{% include "card_child.html" %}{% endfor %}{% include "card_passthrough.html" %}"#,
+        ),
+    ])
+    .unwrap();
+
+    let mut ctx = Context::new();
+    ctx.insert("items", &["<x>"]);
+    assert_eq!(
+        tera.render("page.html", &ctx).unwrap(),
+        r#"<div class="card"><h3>Custom (A&amp;B)</h3><p>base + &lt;x&gt;</p></div><div class="card"><h3>Default</h3><p>base</p></div>"#
+    );
+
+    // Errors in the parent of an included template point to the parent with a note at the include.
+    let mut tera = Tera::default();
+    tera.add_raw_templates([
+        ("base.html", "{{ missing }}{% block b %}{% endblock %}"),
+        ("child.html", r#"{% extends "base.html" %}"#),
+        ("page.html", r#"{% include "child.html" %}"#),
+    ])
+    .unwrap();
+    let err = tera.render("page.html", &Context::new()).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("base.html:1:4"), "unexpected error: {msg}");
+    assert!(
+        msg.contains("called from page.html:1:12"),
+        "unexpected error: {msg}"
+    );
+}
+
+#[test]
+fn include_extended_template_inside_block_preserves_caller_blocks() {
+    let mut tera = Tera::default();
+    tera.add_raw_templates([
+        ("layout.html", "<main>{% block content %}layout-base{% endblock %}</main>"),
+        ("card_base.html", "<section>{% block content %}card-default{% endblock %}</section>"),
+        ("card.html", r#"{% extends "card_base.html" %}{% block content %}card-override{% endblock %}"#),
+        (
+            "page.html",
+            r#"{% extends "layout.html" %}{% block content %}[{% include "card.html" %}|{{ super() }}]{% endblock %}"#,
+        ),
+    ])
+    .unwrap();
+
+    assert_eq!(
+        tera.render("page.html", &Context::new()).unwrap(),
+        "<main>[<section>card-override</section>|layout-base]</main>"
+    );
+}
+
+#[test]
+fn detects_circular_include_through_extends() {
+    let cases = [
+        vec![
+            (
+                "base.html",
+                r#"{% include "child.html" %}{% block a %}{% endblock %}"#,
+            ),
+            (
+                "child.html",
+                r#"{% extends "base.html" %}{% block a %}hi{% endblock %}"#,
+            ),
+        ],
+        vec![
+            (
+                "base.html",
+                r#"{% block a %}{% include "child.html" %}{% endblock %}"#,
+            ),
+            (
+                "child.html",
+                r#"{% extends "base.html" %}{% block a %}{{ super() }}{% endblock %}"#,
+            ),
+        ],
+        vec![
+            ("a.html", r#"{% include "b.html" %}"#),
+            ("b.html", r#"{% extends "c.html" %}"#),
+            ("c.html", r#"{% include "a.html" %}"#),
+        ],
+    ];
+
+    for templates in cases {
+        let mut tera = Tera::default();
+        let err = tera.add_raw_templates(templates).unwrap_err();
+        assert!(
+            matches!(err.kind(), ErrorKind::CircularInclude { .. }),
+            "expected CircularInclude, got: {err}"
+        );
+    }
+
+    // Pure circular extends should still report CircularExtend even when another template includes it.
+    let mut tera = Tera::default();
+    let err = tera
+        .add_raw_templates([
+            ("a.html", r#"{% include "b.html" %}"#),
+            ("b.html", r#"{% extends "c.html" %}"#),
+            ("c.html", r#"{% extends "b.html" %}"#),
+        ])
+        .unwrap_err();
+    assert!(
+        matches!(err.kind(), ErrorKind::CircularExtend { .. }),
+        "expected CircularExtend, got: {err}"
+    );
+
+    // A child template including its own parent (with no cycle back) is valid.
+    let mut tera = Tera::default();
+    tera.add_raw_templates([
+        ("base.html", "<div>{% block content %}base{% endblock %}</div>"),
+        ("child.html", r#"{% extends "base.html" %}{% block content %}{% include "base.html" %}{% endblock %}"#),
+    ])
+    .unwrap();
+    assert_eq!(
+        tera.render("child.html", &Context::new()).unwrap(),
+        "<div><div>base</div></div>"
     );
 }

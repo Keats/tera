@@ -1014,11 +1014,12 @@ impl<'tera> VirtualMachine<'tera> {
             component_recursion_depth: self.component_recursion_depth,
         };
 
+        let chunk = vm.entry_chunk()?;
         // We create a dummy state for variables to be written to, but we don't keep it around
         let mut include_state = State::new_with_chunk(
             self.tera,
             state.scope.context,
-            &tpl.chunk,
+            chunk,
             // We use the current template autoescape, not the one being included
             self.autoescape_enabled(),
         );
@@ -1026,6 +1027,16 @@ impl<'tera> VirtualMachine<'tera> {
         include_state.component_parent = Some(state);
         vm.interpret(&mut include_state, output)?;
         Ok(())
+    }
+
+    fn entry_chunk(&self) -> TeraResult<&'tera Chunk> {
+        // TODO(perf): can we optimize this at the bytecode level to avoid hashmap lookups?
+        if let Some(base_tpl_name) = self.template.parents.first() {
+            let tpl = self.tera.must_get_template(base_tpl_name)?;
+            Ok(&tpl.chunk)
+        } else {
+            Ok(&self.template.chunk)
+        }
     }
 
     pub(crate) fn render(
@@ -1056,13 +1067,7 @@ impl<'tera> VirtualMachine<'tera> {
         global_context: &Context,
         mut output: impl Write,
     ) -> TeraResult<()> {
-        // TODO(perf): can we optimize this at the bytecode level to avoid hashmap lookups?
-        let chunk = if let Some(base_tpl_name) = self.template.parents.first() {
-            let tpl = self.tera.must_get_template(base_tpl_name)?;
-            &tpl.chunk
-        } else {
-            &self.template.chunk
-        };
+        let chunk = self.entry_chunk()?;
         let mut state = State::new_with_chunk(self.tera, context, chunk, self.autoescape_enabled());
         state.scope.global_context = Some(global_context);
 

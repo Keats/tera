@@ -106,6 +106,15 @@ fn test_get_template_variables() {
             r#"{{ inc_var }}{% include "inc_nested.html" %}"#,
         ),
         ("inc_nested.html", r#"{{ inc_nested_var }}"#),
+        (
+            "inc_parent.html",
+            r#"{{ inc_parent_var }}{% block b %}{% endblock %}"#,
+        ),
+        (
+            "inc_child.html",
+            r#"{% extends "inc_parent.html" %}{% block b %}{{ inc_child_var }}{% endblock %}"#,
+        ),
+        ("uses_inc_child.html", r#"{% include "inc_child.html" %}"#),
     ])
         .unwrap();
 
@@ -126,6 +135,10 @@ fn test_get_template_variables() {
         (
             "child.html",
             HashSet::from(["title", "body", "inc_var", "inc_nested_var"]),
+        ),
+        (
+            "uses_inc_child.html",
+            HashSet::from(["inc_parent_var", "inc_child_var"]),
         ),
     ];
 

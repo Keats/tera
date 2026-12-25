@@ -382,11 +382,6 @@ impl Tera {
         let mut visited_templates: HashSet<&str> = HashSet::new();
         let mut templates_to_visit: Vec<&Template> = vec![template];
 
-        for parent_name in &template.parents {
-            let parent = self.must_get_template(parent_name)?;
-            templates_to_visit.push(parent);
-        }
-
         while let Some(current_template) = templates_to_visit.pop() {
             if !visited_templates.insert(current_template.name.as_str()) {
                 continue;
@@ -398,6 +393,11 @@ impl Tera {
                     .iter()
                     .map(|s| s.as_str()),
             );
+
+            for parent_name in &current_template.parents {
+                let parent = self.must_get_template(parent_name)?;
+                templates_to_visit.push(parent);
+            }
 
             for include_name in current_template.include_calls.keys() {
                 let included = self.must_get_template(include_name)?;
@@ -684,10 +684,9 @@ impl Tera {
         // Sort so error messages (circular include chains, etc.) are deterministic
         let mut ordered_names: Vec<&String> = self.templates.keys().collect();
         ordered_names.sort();
-        for name in ordered_names {
-            let tpl = &self.templates[name];
+        for name in &ordered_names {
+            let tpl = &self.templates[*name];
             let parents = find_parents(self, tpl, tpl, vec![])?;
-            check_include_cycles(self, tpl)?;
             for component_name in tpl.components.keys() {
                 let current_priority = self.get_template_priority(&tpl.name);
 
@@ -720,8 +719,14 @@ impl Tera {
                 size_hint += self.templates[parent].source.len();
             }
 
-            tpl_parents.insert(name.clone(), parents);
-            tpl_size_hint.insert(name.clone(), size_hint);
+            tpl_parents.insert((*name).clone(), parents);
+            tpl_size_hint.insert((*name).clone(), size_hint);
+        }
+
+        // Check include cycles after all extends chains are validated so pure circular
+        // extends are always reported as CircularExtend.
+        for name in &ordered_names {
+            check_include_cycles(self, &self.templates[*name])?;
         }
 
         // Build components map from component_sources (needed for validation)
