@@ -1039,7 +1039,7 @@ Escapes XML special characters. Specifically, it makes these replacements:
 - `'` (single quote) is converted to `&apos;`
 
 ##### pluralize
-Returns a plural suffix if the value is not equal to 1, or a singular suffix otherwise. The plural suffix defaults to `s` and the
+Returns a plural suffix if the value is not equal to 1 or -1, or a singular suffix otherwise. The plural suffix defaults to `s` and the
 singular suffix defaults to the empty string (i.e. nothing).
 
 Example: `You have {{ num_messages }} message{{ num_messages | pluralize }}`
@@ -1071,7 +1071,7 @@ Returns the absolute value
 
 Example: `{{ negative_number | abs }}`
 
-If negative_number is -1, the output will be 1. If num_messages is -2.0 the output will be 2.
+If negative_number is -1, the output will be 1. If negative_number is -2.0, the output will be 2.0.
 
 ##### round
 Returns a number rounded following the method given. Default behaviour is to round to the nearest integer.
