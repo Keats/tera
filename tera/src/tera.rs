@@ -1890,6 +1890,59 @@ mod tests {
     }
 
     #[test]
+    fn custom_delimiters_made_of_closing_brackets() {
+        let mut tera = Tera::new();
+        tera.set_delimiters(Delimiters {
+            variable_start: "[[".into(),
+            variable_end: "]]".into(),
+            ..Delimiters::default()
+        })
+        .unwrap();
+
+        tera.add_raw_template("test", "[[ names[idx[0]] ]] [[names[0]]]")
+            .unwrap();
+        let result = tera
+            .render("test", &context! { names => &["a", "b"], idx => &[1] })
+            .unwrap();
+        assert_eq!(result, "b a");
+    }
+
+    #[test]
+    fn map_literals_can_end_with_two_braces() {
+        let cases = [
+            (r#"{{ {"a": {"b": 1}} }}"#, r#"{"a": {"b": 1}}"#),
+            (r#"{{ {"a": {"b": 1}}|length }}"#, "1"),
+            (
+                r#"{{ {"a": {"b": {"c": 1}}} }}"#,
+                r#"{"a": {"b": {"c": 1}}}"#,
+            ),
+            (r#"{{{"a": 1}}}"#, r#"{"a": 1}"#),
+            (r#"{{ {"a": {"b": nums?[0]}} }}"#, r#"{"a": {"b": 7}}"#),
+            (r#"{{ {"a": 1} }}}}"#, r#"{"a": 1}}}"#),
+            (
+                r#"{% component c(data) %}{{ data.a }}{% endcomponent c %}{{<c data={{"a": 1}} />}}"#,
+                "1",
+            ),
+        ];
+        for (tpl, expected) in cases {
+            let mut tera = Tera::new();
+            tera.add_raw_template("test", tpl)
+                .unwrap_or_else(|e| panic!("{tpl}: {e}"));
+            let result = tera.render("test", &context! { nums => &[7] }).unwrap();
+            assert_eq!(result, expected, "{tpl}");
+        }
+
+        // Still an error if the map is not closed
+        for tpl in [
+            r#"{{ {"a": 1 }}"#,
+            r#"{{ {"a": (1 }}"#,
+            r#"{{ {"a": 1 }} b"#,
+        ] {
+            assert!(Tera::new().add_raw_template("test", tpl).is_err(), "{tpl}");
+        }
+    }
+
+    #[test]
     fn fallback_prefixes_resolve_templates() {
         let mut tera = Tera::default();
         tera.set_fallback_prefixes(vec!["themes/cool/".to_string()])
