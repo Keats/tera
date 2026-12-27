@@ -1,0 +1,10 @@
+---
+source: tera/src/snapshot_tests/rendering.rs
+expression: "&normalized_out"
+input_file: tera/src/snapshot_tests/rendering_inputs/success/escaping/replace_filter_unsafe_value.txt
+---
+Tom <b>and</b> Jerry
+1 <b>under</b> 2
+it&#39;s <b>40</b>
+R&lt;and&gt;D
+-a-&lt;-b-

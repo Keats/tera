@@ -204,7 +204,21 @@ pub(crate) fn replace(val: StringInput, kwargs: Kwargs, state: &State) -> TeraRe
     // we go through StringInput otherwise we do a basic str replace
     let be_safe = state.autoescaping_enabled() && (val.is_safe() || to.is_safe());
     if be_safe {
-        let out = val.rendered(state)?.replace(from, &to.rendered(state)?);
+        let to = to.rendered(state)?;
+        let out = if val.is_safe() {
+            val.as_str().replace(from, &to)
+        } else {
+            // Look for `from` in the text as it was written: once escaped, `&` or `39` would
+            // also match inside an entity, and `<` would not match at all
+            let mut out = String::with_capacity(val.as_str().len() * 2);
+            for (i, part) in val.as_str().split(from).enumerate() {
+                if i > 0 {
+                    out.push_str(&to);
+                }
+                out.push_str(&state.escape(part)?);
+            }
+            out
+        };
         Ok(Value::safe_string(&out))
     } else {
         Ok(Value::from(val.as_str().replace(from, to.as_str())))

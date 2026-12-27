@@ -1,0 +1,6 @@
+$$ tpl.html
+{{ "Tom & Jerry" | replace(from="&", to="<b>and</b>" | safe) }}
+{{ "1 < 2" | replace(from="<", to="<b>under</b>" | safe) }}
+{{ "it's 39" | replace(from="39", to="<b>40</b>" | safe) }}
+{{ "R&amp;D" | safe | replace(from="&amp;", to="<and>") }}
+{{ "a<b" | replace(from="", to="-" | safe) }}
