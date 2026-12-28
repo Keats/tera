@@ -204,7 +204,18 @@ pub(crate) fn replace(val: StringInput, kwargs: Kwargs, state: &State) -> TeraRe
     // we go through StringInput otherwise we do a basic str replace
     let be_safe = state.autoescaping_enabled() && (val.is_safe() || to.is_safe());
     if be_safe {
-        let out = val.rendered(state)?.replace(from, &to.rendered(state)?);
+        let to = to.rendered(state)?;
+        let out = if val.is_safe() {
+            val.as_str().replace(from, &to)
+        } else {
+            // Match on the unescaped value and escape what is kept: matching on the escaped
+            // value misses `from="<"` and can replace characters inside entities like `&amp;`
+            val.as_str()
+                .split(from)
+                .map(|part| state.escape(part))
+                .collect::<TeraResult<Vec<_>>>()?
+                .join(&to)
+        };
         Ok(Value::safe_string(&out))
     } else {
         Ok(Value::from(val.as_str().replace(from, to.as_str())))

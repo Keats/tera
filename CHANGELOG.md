@@ -10,6 +10,7 @@
 - Error when trying to write an undefined map field
 - Error when concatenating undefined values
 - Do not trim inside raw blocks with whitespace controls
+- Fix `replace` with a safe `to` missing matches like `<` or corrupting entities like `&amp;` in unsafe values
 
 
 ## 2.4.0 (2026-09-11)

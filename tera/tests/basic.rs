@@ -241,6 +241,33 @@ fn filter_not_safe_gets_autoescaped() {
 }
 
 #[test]
+fn replace_with_safe_replacement_matches_unescaped_value() {
+    let mut tera = Tera::default();
+    tera.autoescape_on(vec![".html"]);
+    let mut ctx = Context::new();
+    ctx.insert("value", "a<b & c");
+
+    for (tpl, expected) in [
+        (
+            r#"{{ value | replace(from="<", to="<br>" | safe) }}"#,
+            "a<br>b &amp; c",
+        ),
+        // `a` must not match inside `&amp;`
+        (
+            r#"{{ value | replace(from="a", to="<i>a</i>" | safe) }}"#,
+            "<i>a</i>&lt;b &amp; c",
+        ),
+        (
+            r#"{{ value | replace(from="&", to="and" | safe) }}"#,
+            "a&lt;b and c",
+        ),
+    ] {
+        tera.add_raw_template("tpl.html", tpl).unwrap();
+        assert_eq!(tera.render("tpl.html", &ctx).unwrap(), expected, "{tpl}");
+    }
+}
+
+#[test]
 fn nested_includes_borrow_the_callers_scope() {
     let mut tera = Tera::default();
     tera.global_context().insert("site", "shop");
