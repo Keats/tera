@@ -482,10 +482,17 @@ pub(crate) fn round(val: f64, kwargs: Kwargs, _: &State) -> TeraResult<Value> {
         10.0_f64.powi(precision)
     };
 
+    // `multiplier * val` can land just above or below an integer: `1.1 * 100.0` is
+    // `110.00000000000001`. A value that already has the asked precision must not change.
+    let nearest = (multiplier * val).round() / multiplier;
+    if nearest == val && matches!(method, Some("ceil" | "floor")) {
+        return Ok(val.into());
+    }
+
     match method {
         Some("ceil") => Ok(((multiplier * val).ceil() / multiplier).into()),
         Some("floor") => Ok(((multiplier * val).floor() / multiplier).into()),
-        None => Ok(((multiplier * val).round() / multiplier).into()),
+        None => Ok(nearest.into()),
         Some(m) => Err(Error::message(format!(
             "Invalid argument for `method`: {m}. \
                 Only `ceil` and `floor` are allowed. \
@@ -911,6 +918,31 @@ mod tests {
             round(2.245, Kwargs::from([("precision", 2.into())]), &state).unwrap(),
             (2.25).into()
         );
+    }
+
+    #[test]
+    fn round_keeps_values_that_already_have_the_precision() {
+        let ctx = Context::new();
+        let state = State::new(&ctx);
+        let round = |val, method: &str, precision: i32| {
+            let kwargs = Kwargs::from([("method", method.into()), ("precision", precision.into())]);
+            round(val, kwargs, &state).unwrap()
+        };
+
+        // 1.1 * 100.0 == 110.00000000000001 and 0.29 * 100.0 == 28.999999999999996
+        assert_eq!(round(1.1, "ceil", 2), 1.1.into());
+        assert_eq!(round(0.29, "floor", 2), 0.29.into());
+
+        for cents in -10_000..10_000 {
+            let val = f64::from(cents) / 100.0;
+            assert_eq!(round(val, "ceil", 2), val.into());
+            assert_eq!(round(val, "floor", 2), val.into());
+        }
+
+        // Other values still move
+        assert_eq!(round(1.101, "ceil", 2), 1.11.into());
+        assert_eq!(round(0.299, "floor", 2), 0.29.into());
+        assert_eq!(round(31.0, "ceil", -1), 40.into());
     }
 
     #[cfg(feature = "preserve_order")]
