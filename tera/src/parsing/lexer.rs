@@ -237,7 +237,7 @@ fn basic_tokenize(
     let mut current_col = 0;
     let mut current_byte = 0;
     let mut errored = false;
-    // Closing brackets we are still waiting for in the current variable, innermost last
+    // The closing brackets we expect in the current variable/tag, innermost last
     let mut expected_closing: Vec<u8> = Vec::new();
 
     macro_rules! syntax_error {
@@ -416,7 +416,6 @@ fn basic_tokenize(
                         Some(s) if s == delimiters.variable_start => {
                             let ws = check_ws_start!();
                             stack.push(State::Variable);
-                            expected_closing.clear();
                             return Some(Ok((Token::VariableStart(ws), make_span!(start_loc))));
                         }
                         Some(s) if s == delimiters.block_start => {
@@ -514,8 +513,11 @@ fn basic_tokenize(
                         }
                     }
 
+                    // We might be closing a bracket and not the tag/variable, eg `{{ {"a": {"b": 1}} }}`
+                    let closes_bracket = expected_closing.last() == rest.as_bytes().first();
                     // First we check if we are the end of a tag/variable, safe unwrap
                     match stack.last().unwrap() {
+                        _ if closes_bracket => {}
                         State::Tag => {
                             // Check for whitespace control: -{block_end}
                             if rest.get(..1) == Some("-")
@@ -540,11 +542,7 @@ fn basic_tokenize(
                                 advance!(3);
                                 return Some(Ok((Token::VariableEnd(true), make_span!(start_loc))));
                             }
-                            // If the innermost open bracket is closed by the first character of the
-                            // delimiter, it's that bracket: `{{ {"a": {"b": 1}} }}`
-                            if rest.get(..2) == Some(delimiters.variable_end.as_ref())
-                                && expected_closing.last() != rest.as_bytes().first()
-                            {
+                            if rest.get(..2) == Some(delimiters.variable_end.as_ref()) {
                                 stack.pop();
                                 advance!(2);
                                 return Some(Ok((

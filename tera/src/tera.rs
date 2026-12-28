@@ -1905,6 +1905,27 @@ mod tests {
             .render("test", &context! { names => &["a", "b"], idx => &[1] })
             .unwrap();
         assert_eq!(result, "b a");
+
+        let mut tera = Tera::new();
+        tera.set_delimiters(Delimiters {
+            block_start: "[[".into(),
+            block_end: "]]".into(),
+            ..Delimiters::default()
+        })
+        .unwrap();
+        for tpl in [
+            "[[ if names[idx[0]] ]]y[[ endif ]]",
+            "[[if names[0]]]y[[endif]]",
+            "[[- if names[idx[0]] -]] y [[- endif -]]",
+            "[[ set x = names[idx[0]] ]][[ if x == 'b' ]]y[[ endif ]]",
+        ] {
+            tera.add_raw_template("test", tpl)
+                .unwrap_or_else(|e| panic!("{tpl}: {e}"));
+            let result = tera
+                .render("test", &context! { names => &["a", "b"], idx => &[1] })
+                .unwrap();
+            assert_eq!(result, "y", "{tpl}");
+        }
     }
 
     #[test]
