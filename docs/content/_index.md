@@ -628,6 +628,9 @@ For escaping purposes, what's important is where the file is being included.
 For example if you have autoescape on for `.html` files, `<script>alert("hello")</script>` in `partial.txt` and
 `{% include "partial.txt" %}` in `base.html`, the content of `partial.txt` will be rendered escaped.
 
+Note: `include` works similar to how it does in other engines like Jinja, with the exception that the current version of Tera doesn't allow inheritance within included files. Practically
+speaking this means you have to choose between using `include`s or `extends` to organise your site, without mixing them.
+
 ### Inheritance
 
 Tera uses the same kind of inheritance as Jinja2 and Django templates:
