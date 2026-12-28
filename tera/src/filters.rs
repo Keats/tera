@@ -482,16 +482,25 @@ pub(crate) fn round(val: f64, kwargs: Kwargs, _: &State) -> TeraResult<Value> {
         10.0_f64.powi(precision)
     };
 
-    match method {
-        Some("ceil") => Ok(((multiplier * val).ceil() / multiplier).into()),
-        Some("floor") => Ok(((multiplier * val).floor() / multiplier).into()),
-        None => Ok(((multiplier * val).round() / multiplier).into()),
-        Some(m) => Err(Error::message(format!(
-            "Invalid argument for `method`: {m}. \
-                Only `ceil` and `floor` are allowed. \
-                Do not fill this parameter if you want a classic round."
-        ))),
+    let round_fn = match method {
+        Some("ceil") => f64::ceil,
+        Some("floor") => f64::floor,
+        None => f64::round,
+        Some(m) => {
+            return Err(Error::message(format!(
+                "Invalid argument for `method`: {m}. \
+                    Only `ceil` and `floor` are allowed. \
+                    Do not fill this parameter if you want a classic round."
+            )));
+        }
+    };
+
+    let scaled = multiplier * val;
+    // Scaling overflows for large precisions: there are no decimals to round at that point
+    if !scaled.is_finite() {
+        return Ok(val.into());
     }
+    Ok((round_fn(scaled) / multiplier).into())
 }
 
 /// Returns the first element of an array. None if the array is empty
@@ -959,6 +968,23 @@ mod tests {
         for (input, length, expected) in inputs {
             let out = truncate(input, Kwargs::from([("length", length.into())]), &state).unwrap();
             assert_eq!(out, expected);
+        }
+    }
+
+    #[test]
+    fn round_with_large_precision_keeps_value() {
+        let ctx = Context::new();
+        let state = State::new(&ctx);
+        for method in [None, Some("ceil"), Some("floor")] {
+            for precision in [308, 400] {
+                let mut map = Map::new();
+                map.insert("precision".into(), precision.into());
+                if let Some(method) = method {
+                    map.insert("method".into(), method.into());
+                }
+                let kwargs = Kwargs::new(Arc::new(map));
+                assert_eq!(round(5.5, kwargs, &state).unwrap(), 5.5.into());
+            }
         }
     }
 
