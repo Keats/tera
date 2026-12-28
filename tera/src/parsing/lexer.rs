@@ -237,6 +237,8 @@ fn basic_tokenize(
     let mut current_col = 0;
     let mut current_byte = 0;
     let mut errored = false;
+    // Closing brackets we are still waiting for in the current variable, innermost last
+    let mut expected_closing: Vec<u8> = Vec::new();
 
     macro_rules! syntax_error {
         ($message:expr, $span:expr) => {{
@@ -414,6 +416,7 @@ fn basic_tokenize(
                         Some(s) if s == delimiters.variable_start => {
                             let ws = check_ws_start!();
                             stack.push(State::Variable);
+                            expected_closing.clear();
                             return Some(Ok((Token::VariableStart(ws), make_span!(start_loc))));
                         }
                         Some(s) if s == delimiters.block_start => {
@@ -537,7 +540,11 @@ fn basic_tokenize(
                                 advance!(3);
                                 return Some(Ok((Token::VariableEnd(true), make_span!(start_loc))));
                             }
-                            if rest.get(..2) == Some(delimiters.variable_end.as_ref()) {
+                            // If the innermost open bracket is closed by the first character of the
+                            // delimiter, it's that bracket: `{{ {"a": {"b": 1}} }}`
+                            if rest.get(..2) == Some(delimiters.variable_end.as_ref())
+                                && expected_closing.last() != rest.as_bytes().first()
+                            {
                                 stack.pop();
                                 advance!(2);
                                 return Some(Ok((
@@ -569,6 +576,9 @@ fn basic_tokenize(
                         _ => None,
                     };
                     if let Some(op) = op {
+                        if op == Token::QuestionMarkLeftBracket {
+                            expected_closing.push(b']');
+                        }
                         advance!(2);
                         return Some(Ok((op, make_span!(start_loc))));
                     }
@@ -604,6 +614,15 @@ fn basic_tokenize(
                         _ => None,
                     };
                     if let Some(op) = op {
+                        match op {
+                            Token::LeftParen => expected_closing.push(b')'),
+                            Token::LeftBracket => expected_closing.push(b']'),
+                            Token::LeftBrace => expected_closing.push(b'}'),
+                            Token::RightParen | Token::RightBracket | Token::RightBrace => {
+                                expected_closing.pop();
+                            }
+                            _ => {}
+                        }
                         advance!(1);
                         return Some(Ok((op, make_span!(start_loc))));
                     }
