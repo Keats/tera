@@ -968,8 +968,8 @@ By default, the filter will add an ellipsis at the end if the text was truncated
 change the string appended by setting the `end` argument.
 For example, `{{ value | truncate(length=10, end="") }}` will not append anything.
 
-If you have the `unicode` feature enabled, the truncation will be done by graphemes rather than bytes.
-Avoid using that filter with user strings if that feature is not enabled.
+If you have the `unicode` feature enabled, the truncation will be done by graphemes rather than Unicode characters.
+Without that feature, a grapheme made of several characters, such as a family emoji, can be split.
 
 The output is never a safe string.
 
