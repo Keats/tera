@@ -5,7 +5,7 @@ use regex::Regex;
 use tera::{Filter, Kwargs, State, StringInput, TeraResult, Test, Value};
 
 static STRIPTAGS_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(<!--.*?-->|<[^>]*>)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?s)(<!--.*?-->|<[^>]*>)").unwrap());
 
 static SPACELESS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r">\s+<").unwrap());
 
@@ -109,6 +109,10 @@ mod tests {
             (
                 r#"<p>just a small   \n <a href="x"> example</a> link</p>\n<p>to a webpage</p><!-- <p>and some commented stuff</p> -->"#,
                 r#"just a small   \n  example link\nto a webpage"#,
+            ),
+            (
+                "<p>Hi</p>\n<!--\n<b>draft</b>\n-->\n<p>there</p>",
+                "Hi\n\nthere",
             ),
             (
                 r"<p>See: &#39;&eacute; is an apostrophe followed by e acute</p>",
