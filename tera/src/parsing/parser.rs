@@ -344,7 +344,10 @@ impl<'a> Parser<'a> {
                         expect_token!(self, Token::Dot, ".")?;
                     }
                     let (attr, span) = expect_token!(self, Token::Ident(id) => id, "identifier")?;
-                    if ident == "loop" && self.is_in_loop() {
+                    // only `loop.x` itself, not an attribute further down such as `loop.index.x`
+                    if self.is_in_loop()
+                        && matches!(&expr, Expression::Var(var) if var.name == "loop")
+                    {
                         let new_name = match attr {
                             "index" => "__tera_loop_index",
                             "index0" => "__tera_loop_index0",
