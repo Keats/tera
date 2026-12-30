@@ -226,7 +226,7 @@ pub(crate) fn title(val: StringInput, _: Kwargs, _: &State) -> Value {
     let mut res = String::with_capacity(val.as_str().len());
     let mut capitalize = true;
     for c in val.as_str().chars() {
-        if c.is_ascii_punctuation() || c.is_whitespace() {
+        if c.is_ascii_punctuation() || c.is_whitespace() || matches!(c, '–' | '—' | '…') {
             res.push(c);
             // Special case the apostrophe so that it doesn't mess up the English 's etc
             if c != '\'' {
@@ -234,7 +234,8 @@ pub(crate) fn title(val: StringInput, _: Kwargs, _: &State) -> Value {
             }
         } else if capitalize {
             write!(res, "{}", c.to_uppercase()).unwrap();
-            capitalize = false;
+            // Non-ASCII punctuation before a word (eg `¿`, `«` or `“`) is not its first letter
+            capitalize = !c.is_alphanumeric();
         } else {
             write!(res, "{}", c.to_lowercase()).unwrap();
         }
@@ -738,6 +739,11 @@ mod tests {
             ("foo bar ", "Foo Bar "),
             ("foo bar\t", "Foo Bar\t"),
             ("foo's bar", "Foo's Bar"),
+            ("it’s l’été", "It’s L’été"),
+            ("¿cómo estás?", "¿Cómo Estás?"),
+            ("«foo» “bar baz”", "«Foo» “Bar Baz”"),
+            ("foo—bar baz…foo", "Foo—Bar Baz…Foo"),
+            ("cafe\u{301}s 2nd", "Cafe\u{301}s 2nd"),
         ];
         for (input, expected) in tests {
             let val = Value::from(input);

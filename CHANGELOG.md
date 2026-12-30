@@ -10,6 +10,7 @@
 - Error when trying to write an undefined map field
 - Error when concatenating undefined values
 - Do not trim inside raw blocks with whitespace controls
+- Fix `title` filter not capitalizing words next to non-ASCII punctuation such as `¿`, `«`, `“` or `—`
 
 
 ## 2.4.0 (2026-09-11)
