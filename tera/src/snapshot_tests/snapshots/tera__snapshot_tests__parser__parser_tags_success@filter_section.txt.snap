@@ -42,11 +42,15 @@ input_file: tera/src/snapshot_tests/parser_inputs/success/tags/filter_section.tx
         ],
         body: [
             If {
-                expr: true @ 3:32-3:36 (122..126),
-                body: [
-                    "a",
+                branches: [
+                    (
+                        true @ 3:32-3:36 (122..126),
+                        [
+                            "a",
+                        ],
+                    ),
                 ],
-                false_body: [],
+                else_body: [],
             },
         ],
     },

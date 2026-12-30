@@ -87,17 +87,21 @@ input_file: tera/src/snapshot_tests/parser_inputs/success/tags/for.txt
         ] @ 6:12-6:19 (275..282),
         body: [
             If {
-                expr: BinaryOperation {
-                    op: Equal,
-                    left: Var {
-                        name: "__tera_loop_index0",
-                    } @ 6:34-6:40 (297..303),
-                    right: 1 @ 6:44-6:45 (307..308),
-                } @ 6:29-6:45 (292..308),
-                body: [
-                    "{% break %}",
+                branches: [
+                    (
+                        BinaryOperation {
+                            op: Equal,
+                            left: Var {
+                                name: "__tera_loop_index0",
+                            } @ 6:34-6:40 (297..303),
+                            right: 1 @ 6:44-6:45 (307..308),
+                        } @ 6:29-6:45 (292..308),
+                        [
+                            "{% break %}",
+                        ],
+                    ),
                 ],
-                false_body: [
+                else_body: [
                     Var {
                         name: "v",
                     } @ 6:71-6:72 (334..335),

@@ -622,12 +622,10 @@ pub struct Block {
 /// An if/elif/else condition with their respective body
 #[derive(Clone, Debug, PartialEq)]
 pub struct If {
-    pub expr: Expression,
-    /// The body to render in if the expr is truthy
-    pub body: Vec<Node>,
-    /// The body to render in if the expr is not truthy.
-    /// Will also contain the elifs
-    pub false_body: Vec<Node>,
+    /// The `if` condition and its body, followed by those of each `elif`
+    pub branches: Vec<(Expression, Vec<Node>)>,
+    /// The body to render if no condition is truthy
+    pub else_body: Vec<Node>,
 }
 
 /// A filter section node `{% filter name(param="value") %} content {% endfilter %}`

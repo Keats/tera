@@ -30,23 +30,25 @@ input_file: tera/src/snapshot_tests/parser_inputs/success/tags/blocks.txt
         ],
     },
     If {
-        expr: true @ 10:6-10:10 (178..182),
-        body: [
-            "\n",
-            Block {
-                name: "hello" @ 11:9-11:14 (195..200),
-                body: [],
-            },
-            "\n",
-        ],
-        false_body: [
-            If {
-                expr: BinaryOperation {
+        branches: [
+            (
+                true @ 10:6-10:10 (178..182),
+                [
+                    "\n",
+                    Block {
+                        name: "hello" @ 11:9-11:14 (195..200),
+                        body: [],
+                    },
+                    "\n",
+                ],
+            ),
+            (
+                BinaryOperation {
                     op: Equal,
                     left: 0 @ 12:8-12:9 (232..233),
                     right: 1 @ 12:13-12:14 (237..238),
                 } @ 12:8-12:14 (232..238),
-                body: [
+                [
                     "\n",
                     Block {
                         name: "hello2" @ 13:9-13:15 (251..257),
@@ -54,15 +56,15 @@ input_file: tera/src/snapshot_tests/parser_inputs/success/tags/blocks.txt
                     },
                     "\n",
                 ],
-                false_body: [
-                    "\n",
-                    Block {
-                        name: "hello3" @ 15:9-15:15 (302..308),
-                        body: [],
-                    },
-                    "\n",
-                ],
+            ),
+        ],
+        else_body: [
+            "\n",
+            Block {
+                name: "hello3" @ 15:9-15:15 (302..308),
+                body: [],
             },
+            "\n",
         ],
     },
 ]

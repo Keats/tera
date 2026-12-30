@@ -1192,46 +1192,49 @@ impl<'a> Parser<'a> {
     fn parse_if(&mut self) -> TeraResult<If> {
         self.body_contexts
             .push((BodyContext::If, self.current_span.clone()));
-        let expr = self.parse_expression(0)?;
-        expect_token!(self, Token::TagEnd(..), "%}")?;
-        let body = self.parse_until(|tok| {
-            matches!(
-                tok,
-                Token::Ident("endif") | Token::Ident("else") | Token::Ident("elif")
-            )
-        })?;
+        // `elif` branches are collected in a loop: recursing on them would overflow the stack
+        let mut branches = Vec::new();
+        let else_body = loop {
+            let expr = self.parse_expression(0)?;
+            expect_token!(self, Token::TagEnd(..), "%}")?;
+            let body = self.parse_until(|tok| {
+                matches!(
+                    tok,
+                    Token::Ident("endif") | Token::Ident("else") | Token::Ident("elif")
+                )
+            })?;
+            branches.push((expr, body));
 
-        let false_body = match &self.next {
-            Some(Ok((Token::Ident("elif"), _))) => {
-                self.next_or_error()?;
-                vec![Node::If(self.parse_if()?)]
+            match &self.next {
+                Some(Ok((Token::Ident("elif"), _))) => {
+                    self.next_or_error()?;
+                }
+                Some(Ok((Token::Ident("else"), _))) => {
+                    self.next_or_error()?;
+                    expect_token!(self, Token::TagEnd(..), "%}")?;
+                    break self.parse_until(|tok| matches!(tok, Token::Ident("endif")))?;
+                }
+                Some(Ok((Token::Ident("endif"), _))) => break Vec::new(),
+                Some(Ok((token, _))) => {
+                    return Err(Error::syntax_error(
+                        format!("Found {token} but was expecting `elif`, `else` or `endif`."),
+                        &self.current_span,
+                    ));
+                }
+                Some(Err(e)) => {
+                    return Err(Error {
+                        kind: e.kind.clone(),
+                        source: None,
+                    });
+                }
+                None => return Err(self.eoi()),
             }
-            Some(Ok((Token::Ident("else"), _))) => {
-                self.next_or_error()?;
-                expect_token!(self, Token::TagEnd(..), "%}")?;
-                self.parse_until(|tok| matches!(tok, Token::Ident("endif")))?
-            }
-            Some(Ok((Token::Ident("endif"), _))) => Vec::new(),
-            Some(Ok((token, _))) => {
-                return Err(Error::syntax_error(
-                    format!("Found {token} but was expecting `elif`, `else` or `endif`."),
-                    &self.current_span,
-                ));
-            }
-            Some(Err(e)) => {
-                return Err(Error {
-                    kind: e.kind.clone(),
-                    source: None,
-                });
-            }
-            None => return Err(self.eoi()),
         };
 
         self.body_contexts.pop();
         Ok(If {
-            expr,
-            body,
-            false_body,
+            branches,
+            else_body,
         })
     }
 

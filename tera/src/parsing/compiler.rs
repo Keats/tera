@@ -605,26 +605,37 @@ impl Compiler {
                 }
             }
             Node::If(i) => {
-                self.compile_expr(i.expr);
+                let count = i.branches.len();
+                let has_else = !i.else_body.is_empty();
+                let mut jumps_to_end = 0;
 
-                let idx = self.chunk.add(Instruction::PopJumpIfFalse(0), None) as usize;
-                self.processing_bodies.push(ProcessingBody::Branch(idx));
+                for (n, (expr, body)) in i.branches.into_iter().enumerate() {
+                    self.compile_expr(expr);
 
-                for node in i.body {
-                    self.compile_node(node);
-                }
-
-                if !i.false_body.is_empty() {
-                    let idx = self.chunk.add(Instruction::Jump(0), None) as usize;
-                    self.end_branch(self.chunk.len());
+                    let idx = self.chunk.add(Instruction::PopJumpIfFalse(0), None) as usize;
                     self.processing_bodies.push(ProcessingBody::Branch(idx));
 
-                    for node in i.false_body {
+                    for node in body {
                         self.compile_node(node);
+                    }
+
+                    if n + 1 < count || has_else {
+                        let idx = self.chunk.add(Instruction::Jump(0), None) as usize;
+                        self.end_branch(self.chunk.len());
+                        self.processing_bodies.push(ProcessingBody::Branch(idx));
+                        jumps_to_end += 1;
+                    } else {
+                        self.end_branch(self.chunk.len());
                     }
                 }
 
-                self.end_branch(self.chunk.len());
+                for node in i.else_body {
+                    self.compile_node(node);
+                }
+
+                for _ in 0..jumps_to_end {
+                    self.end_branch(self.chunk.len());
+                }
             }
             Node::FilterSection(f) => {
                 self.chunk.add(Instruction::Capture, None);
