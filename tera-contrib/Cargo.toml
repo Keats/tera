@@ -22,8 +22,8 @@ humansize = {version = "2.1.3", optional = true}
 formatx = {version = "0.4", optional = true}
 
 # everything below for date + locale
-jiff = {version = "0.2.18", optional = true}
-jiff-icu = {version = "0.2", optional = true}
+jiff = {version = "1", optional = true}
+jiff-icu = {version = "1", optional = true}
 icu_calendar = {version = "2", optional = true}
 icu_datetime = {version = "2", optional = true}
 icu_locale = {version = "2", optional = true}
