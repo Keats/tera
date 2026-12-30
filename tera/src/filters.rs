@@ -203,7 +203,15 @@ pub(crate) fn replace(val: StringInput, kwargs: Kwargs, state: &State) -> TeraRe
     // If we have autoescaping enabled and either the value or the replacement is safe,
     // we go through StringInput otherwise we do a basic str replace
     let be_safe = state.autoescaping_enabled() && (val.is_safe() || to.is_safe());
-    if be_safe {
+    if be_safe && !val.is_safe() {
+        // match `from` against the value as written, not against the entities escaping adds
+        let parts = val
+            .as_str()
+            .split(from)
+            .map(|part| state.escape(part))
+            .collect::<TeraResult<Vec<_>>>()?;
+        Ok(Value::safe_string(&parts.join(&to.rendered(state)?)))
+    } else if be_safe {
         let out = val.rendered(state)?.replace(from, &to.rendered(state)?);
         Ok(Value::safe_string(&out))
     } else {
