@@ -10,6 +10,7 @@
 - Error when trying to write an undefined map field
 - Error when concatenating undefined values
 - Do not trim inside raw blocks with whitespace controls
+- Fix a stack overflow on templates with a long `elif` chain
 
 
 ## 2.4.0 (2026-09-11)

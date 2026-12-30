@@ -29,23 +29,27 @@ input_file: tera/src/snapshot_tests/parser_inputs/success/tpl/tpl_slightly_compl
                 } @ 7:24-7:29 (160..165),
                 body: [
                     If {
-                        expr: GetAttr {
-                            expr: Var {
-                                name: "item",
-                            } @ 8:19-8:23 (189..193),
-                            name: "show",
-                            optional: false,
-                        } @ 8:24-8:28 (194..198),
-                        body: [
-                            GetAttr {
-                                expr: Var {
-                                    name: "item",
-                                } @ 8:34-8:38 (204..208),
-                                name: "name",
-                                optional: false,
-                            } @ 8:39-8:43 (209..213),
+                        branches: [
+                            (
+                                GetAttr {
+                                    expr: Var {
+                                        name: "item",
+                                    } @ 8:19-8:23 (189..193),
+                                    name: "show",
+                                    optional: false,
+                                } @ 8:24-8:28 (194..198),
+                                [
+                                    GetAttr {
+                                        expr: Var {
+                                            name: "item",
+                                        } @ 8:34-8:38 (204..208),
+                                        name: "name",
+                                        optional: false,
+                                    } @ 8:39-8:43 (209..213),
+                                ],
+                            ),
                         ],
-                        false_body: [
+                        else_body: [
                             "-",
                         ],
                     },

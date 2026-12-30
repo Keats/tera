@@ -2245,4 +2245,21 @@ mod tests {
                 .is_err()
         );
     }
+
+    #[test]
+    fn long_elif_chain_does_not_overflow_the_stack() {
+        let mut tpl = String::from("{% if n == 0 %}0");
+        for i in 1..10_000 {
+            tpl.push_str(&format!("{{% elif n == {i} %}}{i}"));
+        }
+        tpl.push_str("{% else %}none{% endif %}");
+        let mut tera = Tera::default();
+        tera.add_raw_template("elif", &tpl).unwrap();
+
+        for (n, expected) in [(0, "0"), (9_999, "9999"), (10_000, "none")] {
+            let mut context = Context::new();
+            context.insert("n", &n);
+            assert_eq!(tera.render("elif", &context).unwrap(), expected);
+        }
+    }
 }
