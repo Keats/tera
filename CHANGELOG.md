@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.0 (unreleased)
+## 2.5.0 (2027-01-01)
 
 - Skip whitespace-only lines in the indent filter unless blank=true
 - Make // and % floor for negative divisors to match other template engines
