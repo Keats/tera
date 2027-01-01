@@ -6,7 +6,7 @@ use icu_time::zone::models::AtTime;
 use icu_time::{TimeZoneInfo, ZonedDateTime};
 use jiff::fmt::temporal::{DateTimeParser, Pieces};
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime as JiffZonedDateTime};
 use jiff_icu::ConvertFrom;
 use tera::{Kwargs, Number, State, TeraResult, Value};
 use writeable::TryWriteable;
@@ -14,26 +14,30 @@ use writeable::TryWriteable;
 static PARSER: DateTimeParser = DateTimeParser::new();
 
 /// Parse a Value (string or integer) into a Zoned datetime.
-fn parse_to_zoned(val: &Value, tz: Option<TimeZone>) -> TeraResult<Zoned> {
+fn parse_to_zoned(val: &Value, tz: Option<TimeZone>) -> TeraResult<JiffZonedDateTime> {
     let default_tz = tz.unwrap_or(TimeZone::UTC);
     if let Some(s) = val.as_str() {
         PARSER
-            .parse_zoned(s)
+            .parse_zoned_datetime(s)
             .or_else(|_| {
                 PARSER.parse_timestamp(s).map(|t| {
                     let zone = Pieces::parse(s)
                         .ok()
                         .and_then(|p| p.to_numeric_offset())
                         .map_or_else(|| default_tz.clone(), TimeZone::fixed);
-                    t.to_zoned(zone)
+                    t.to_zoned_datetime(zone)
                 })
             })
             .or_else(|_| {
                 PARSER
                     .parse_datetime(s)
-                    .and_then(|d| d.to_zoned(default_tz.clone()))
+                    .and_then(|d| d.to_zoned_datetime(default_tz.clone()))
             })
-            .or_else(|_| PARSER.parse_date(s).and_then(|d| d.to_zoned(default_tz)))
+            .or_else(|_| {
+                PARSER
+                    .parse_date(s)
+                    .and_then(|d| d.to_zoned_datetime(default_tz))
+            })
             .map_err(|e| {
                 tera::Error::message(format!(
                     "The string {s} cannot be parsed as a valid date: {e}"
@@ -43,7 +47,7 @@ fn parse_to_zoned(val: &Value, tz: Option<TimeZone>) -> TeraResult<Zoned> {
         let ts = i64::try_from(ts)
             .map_err(|_| tera::Error::message(format!("Invalid timestamp: {ts}")))?;
         Timestamp::new(ts, 0)
-            .map(|t| t.to_zoned(default_tz))
+            .map(|t| t.to_zoned_datetime(default_tz))
             .map_err(|e| tera::Error::message(format!("Invalid timestamp: {e}")))
     } else {
         Err(tera::Error::message(format!(
@@ -64,7 +68,7 @@ pub fn now(kwargs: Kwargs, _: &State) -> TeraResult<Value> {
     let tz_str = kwargs.get::<&str>("timezone")?.unwrap_or("UTC");
     let timezone = TimeZone::get(tz_str)
         .map_err(|_| tera::Error::message(format!("Unknown timezone: {tz_str}")))?;
-    let now = Zoned::now().with_time_zone(timezone);
+    let now = JiffZonedDateTime::now().with_time_zone(timezone);
     Ok(Value::from(now.to_string()))
 }
 
